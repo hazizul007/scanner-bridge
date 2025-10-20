@@ -91,7 +91,7 @@
     <script>
         // Read config from query
         var qs = new URLSearchParams(location.search);
-        var parentOrigin = qs.get('parentOrigin') || '*';
+        var parentOrigin = qs.get('parentOrigin') || '*';  // e.g. "http://your-http-site.com"
         var autoClose = qs.get('autoClose') === '1';
         var facing = qs.get('facing') || 'back'; // 'back' or 'front'
 
@@ -137,7 +137,6 @@
                 scanner.clear();
                 scanner = null;
             }).catch(function (e) { console.error('stop error', e); }).finally(function () {
-                // Best effort close if opened as a separate window
                 try { window.close(); } catch (e) { }
             });
         }
