@@ -1,0 +1,161 @@
+﻿<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>Secure QR Scanner Bridge</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- MUST be served over HTTPS -->
+    <script src="https://unpkg.com/html5-qrcode"></script>
+    <style>
+        html, body {
+            height: 100%;
+            margin: 0;
+            background: #000;
+            color: #fff;
+            font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+        }
+
+        #topbar {
+            height: 48px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 12px;
+            background: rgba(0,0,0,.5);
+            border-bottom: 1px solid rgba(255,255,255,.08);
+        }
+
+        #container {
+            position: absolute;
+            top: 48px;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        #reader {
+            width: 100%;
+            max-width: 720px;
+        }
+
+        .guide {
+            position: absolute;
+            width: 65%;
+            max-width: 440px;
+            aspect-ratio: 1/1;
+            border: 3px solid rgba(255,255,255,.85);
+            border-radius: 14px;
+            box-shadow: 0 0 18px rgba(255,255,255,.35);
+            pointer-events: none;
+        }
+
+        @supports not (aspect-ratio:1/1) {
+            .guide {
+                height: 65vw;
+            }
+        }
+
+        #msg {
+            font-size: 12px;
+            opacity: .85;
+        }
+
+        #closeBtn {
+            background: rgba(255,255,255,0.18);
+            color: #fff;
+            border: 1px solid rgba(255,255,255,.4);
+            padding: 6px 12px;
+            border-radius: 24px;
+            font-size: 13px;
+            cursor: pointer;
+        }
+
+            #closeBtn:active {
+                background: rgba(255,255,255,0.4);
+            }
+    </style>
+</head>
+<body>
+    <div id="topbar">
+        <div><strong>Secure QR Scanner</strong> <span id="msg"></span></div>
+        <button id="closeBtn" type="button">Close</button>
+    </div>
+    <div id="container">
+        <div id="reader"></div>
+        <div class="guide"></div>
+    </div>
+
+    <script>
+        // Read config from query
+        var qs = new URLSearchParams(location.search);
+        var parentOrigin = qs.get('parentOrigin') || '*';
+        var autoClose = qs.get('autoClose') === '1';
+        var facing = qs.get('facing') || 'back'; // 'back' or 'front'
+
+        var scanner = null;
+        var lastText = "", lastTime = 0;
+
+        function postToParent(payload) {
+            try { window.parent.postMessage(payload, parentOrigin); } catch (e) { /* ignore */ }
+        }
+
+        function start() {
+            scanner = new Html5Qrcode("reader");
+            var constraints = (facing === 'back') ? { facingMode: "environment" } : { facingMode: "user" };
+
+            document.getElementById('msg').textContent = ' (camera: ' + (facing === 'back' ? 'back' : 'front') + ')';
+
+            scanner.start(
+              constraints,
+              {
+                  fps: 10,
+                  qrbox: function (w, h) { var m = Math.min(w, h); return { width: Math.floor(m * 0.70), height: Math.floor(m * 0.70) }; }
+              },
+              function onSuccess(text) {
+                  var now = Date.now();
+                  if (text === lastText && (now - lastTime) < 2000) return;
+                  lastText = text; lastTime = now;
+
+                  postToParent({ type: 'qr-scan', text: text });
+                  if (autoClose) { stop(); }
+              },
+              function onError() { /* per-frame errors ignored */ }
+            ).then(function () {
+                postToParent({ type: 'scanner-ready' });
+            }).catch(function (e) {
+                console.error(e);
+                postToParent({ type: 'scanner-error', message: String(e && e.message || e) });
+            });
+        }
+
+        function stop() {
+            if (!scanner) { return; }
+            scanner.stop().then(function () {
+                scanner.clear();
+                scanner = null;
+            }).catch(function (e) { console.error('stop error', e); }).finally(function () {
+                // Best effort close if opened as a separate window
+                try { window.close(); } catch (e) { }
+            });
+        }
+
+        // Listen for parent messages (only accept from configured origin)
+        window.addEventListener('message', function (ev) {
+            if (parentOrigin !== '*' && ev.origin !== parentOrigin) return;
+            var data = ev.data || {};
+            if (data.type === 'stop-scan') { stop(); }
+        });
+
+        // Close button
+        document.getElementById('closeBtn').addEventListener('click', function () {
+            stop();
+        });
+
+        // Start when page loads
+        start();
+    </script>
+</body>
+</html>
